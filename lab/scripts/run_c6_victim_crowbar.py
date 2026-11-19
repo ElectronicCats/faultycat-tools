@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""C6-victim crowbar campaign — FaultyCat glitches an ESP32-C6 dev board.
+
+The C6 runs `lab/esp32c6/c6_auth_victim`: it prints READY, accepts `P0000\\n`,
+raises GPIO6, and keeps a volatile auth flag in IRAM/DRAM for ~7 ms.
+
+Wiring (see docs/demo-romperlo/ESP32-C6-VICTIM-FAULTYCAT.md):
+  * FaultyCat J7 (GLITCHER) -> C6 module VCC (J5 module side, ESP_3V3)
+  * FaultyCat GND           -> C6 GND
+  * C6 GPIO6                -> FaultyCat J9 (TRIGGER_IN)
+  * 3.3 V                   -> FaultyCat J10 (TRIGGER_VREF)
+  * FaultyCat CH0 (GP0)      -> C6 RST (J1 pin 2), VREF switch at 3.3 V
+  * C6 UART USB cable        -> --c6-port (logs / DENIED / GRANTED)
+
+Every attempt:
+  1. reset C6 via the scanner shell, wait for READY
+  2. configure crowbar HP + EXT_RISING with this (delay, width)
+  3. arm, send `P0000\\n` to the C6 (its GPIO6 edge fires the crowbar)
+  4. read DENIED / GRANTED / BOOT from the C6 and crowbar status
+  5. write one JSON line to the run file; stop on GRANTED
+
+No hardware is required to import this file; nothing is connected at import.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+# Allow running straight from the repo without installing the package.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+
+import serial  # noqa: E402
+import faultycat as fc  # noqa: E402
+
+
+def axis(spec: str) -> list[int]:
+    parts = [int(p) for p in spec.split(":")]
+    if len(parts) == 1:
+        return [parts[0]]
+    if len(parts) != 3:
+        raise argparse.ArgumentTypeError("use START:END:STEP or a single value")
+    start, end, step = parts
+    if step <= 0 or end < start:
+        raise argparse.ArgumentTypeError("bad axis range")
+    return list(range(start, end + 1, step))
+
+
+def read_line(ser: serial.Serial, timeout_s: float) -> str:
+    end = time.monotonic() + timeout_s
+    buf = ""
+    while time.monotonic() < end:
+        if ser.in_waiting:
+            c = ser.read(1).decode("utf-8", "replace")
+            if c in ("\n", "\r"):
+                if buf:
+                    return buf
+            else:
+                buf += c
+        else:
+            time.sleep(0.001)
+    return buf
+
+
+def wait_ready(ser: serial.Serial, timeout_s: float = 3.0) -> bool:
+    end = time.monotonic() + timeout_s
+    saw_boot = False
+    while time.monotonic() < end:
+        line = read_line(ser, 0.2)
+        if not line:
+            continue
+        if line.startswith("BOOT"):
+            saw_boot = True
+        if line.startswith("READY"):
+            return True
+    return saw_boot  # booted but READY lost — still a clean state
+
+
+def wait_fired(cat: fc.FaultyCat, timeout_s: float = 1.0) -> tuple[str, str]:
+    end = time.monotonic() + timeout_s
+    state, err = "?", "?"
+    while time.monotonic() < end:
+        try:
+            st = cat.crowbar.status
+            state = getattr(st.state, "name", str(st.state))
+            err = getattr(st.err, "name", str(st.err))
+            if state in ("FIRED", "ERROR"):
+                return state, err
+        except Exception:  # noqa: BLE001 — a glitch can drop the CDC briefly
+            pass
+        time.sleep(0.005)
+    return state, err
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--c6-port", required=True, help="C6 USB-UART port (e.g. /dev/ttyACM1)")
+    ap.add_argument("--delay", type=axis, default=axis("0:1000:10"),
+                    help="crowbar delay axis in us, START:END:STEP")
+    ap.add_argument("--width", type=axis, default=axis("100:500:50"),
+                    help="crowbar width axis in ns, START:END:STEP")
+    ap.add_argument("--reset-gp", type=int, default=0,
+                    help="FaultyCat scanner GPIO wired to C6 RST (default CH0/GP0)")
+    ap.add_argument("--out", default="runs/esp32c6-victim-crowbar.jsonl")
+    ap.add_argument("--settle-ms", type=int, default=30, help="post-reset settle")
+    args = ap.parse_args()
+
+    cat = fc.connect()
+    if cat.crowbar is None:
+        raise SystemExit("crowbar CDC unavailable — check FaultyCat USB")
+    if cat.scanner is None:
+        raise SystemExit("scanner CDC unavailable — needed for target_reset()")
+
+    ser = serial.Serial(args.c6_port, 115200, timeout=0.2)
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    total = len(args.delay) * len(args.width)
+    print(f"C6 victim: {total} attempts, delay={args.delay[0]}..{args.delay[-1]}us "
+          f"width={args.width[0]}..{args.width[-1]}ns -> {out_path}", flush=True)
+
+    n = 0
+    with out_path.open("a") as fh:
+        for w in args.width:
+            for d in args.delay:
+                n += 1
+                t0 = time.monotonic()
+                try:
+                    cat.crowbar.disarm()
+                except Exception:  # noqa: BLE001 — "not armed" is normal
+                    pass
+
+                cat.target_reset(args.reset_gp, 10)
+                time.sleep(args.settle_ms / 1000.0)
+                if not wait_ready(ser, 3.0):
+                    print(f"[{n}] C6 not READY after reset — skipping", flush=True)
+                    continue
+
+                cat.crowbar.trigger = fc.CrowbarTrigger.EXT_RISING
+                cat.crowbar.output = fc.CrowbarOutput.HP
+                cat.crowbar.delay_us = int(d)
+                cat.crowbar.width_ns = int(w)
+                cat.crowbar.arm()
+
+                ser.reset_input_buffer()
+                ser.write(b"P0000\n")
+                line = read_line(ser, 1.0)
+                state, err = wait_fired(cat, 1.0)
+
+                try:
+                    cat.crowbar.disarm()
+                except Exception:  # noqa: BLE001
+                    pass
+
+                if "GRANTED" in line:
+                    result = "granted"
+                elif "DENIED" in line:
+                    result = "locked"
+                elif line.startswith("BOOT") or "BOOT" in line:
+                    result = "reset"
+                elif not line:
+                    result = "timeout"
+                else:
+                    result = "desync"
+
+                rec = {
+                    "n": n, "delay_us": int(d), "width_ns": int(w),
+                    "result": result, "line": line[:40],
+                    "state": state, "err": err,
+                    "elapsed_s": round(time.monotonic() - t0, 3),
+                }
+                fh.write(json.dumps(rec) + "\n")
+                fh.flush()
+                print(f"[{n}/{total}] d={d}us w={w}ns -> {result} "
+                      f"({state}/{err}) {line!r}", flush=True)
+
+                if result == "granted":
+                    print(f"BYPASS at delay={d}us width={w}ns (attempt {n})", flush=True)
+                    return
+
+    print("sweep finished without a bypass", flush=True)
+
+
+if __name__ == "__main__":
+    main()
