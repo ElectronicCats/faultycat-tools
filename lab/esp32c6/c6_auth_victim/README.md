@@ -1,8 +1,9 @@
 # ESP32-C6 víctima — FaultyCat crowbar demo
 
 El C6 corre un candado digital. El FaultyCat dispara su crowbar (`HP`) contra
-el VCC del **módulo** C6 y el C6 muestra el resultado en LEDs:
-rojo = cerrado, amarillo = comprobando, verde = bypass, azul = arranque.
+el VCC del **módulo** C6 y el C6 muestra el resultado en su **LED RGB
+onboard**: azul = arranque, amarillo = comprobando, rojo = cerrado,
+verde = bypass. El RGB sigue encendido aunque se corte el VCC del módulo.
 
 **Guía completa (cableado, J5, seguridad, campaign):**
 [`docs/demo-romperlo/ESP32-C6-VICTIM-FAULTYCAT.md`](../../../../docs/demo-romperlo/ESP32-C6-VICTIM-FAULTYCAT.md)
@@ -11,7 +12,7 @@ rojo = cerrado, amarillo = comprobando, verde = bypass, azul = arranque.
 
 | GPIO | Función |
 |---:|---|
-| 0 / 1 / 2 / 3 | LED rojo / amarillo / verde / azul |
+| 8 | LED RGB onboard (WS2812): azul/amarillo/rojo/verde |
 | 6 | trigger al FaultyCat J9 (`TRIGGER_IN`) |
 
 Protocolo USB-UART a 115200: `BOOT ...`, `READY`, y respuestas
