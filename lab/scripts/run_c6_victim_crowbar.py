@@ -143,6 +143,7 @@ def main() -> None:
                 cat.crowbar.delay_us = int(d)
                 cat.crowbar.width_ns = int(w)
                 cat.crowbar.arm()
+                cat.crowbar.fire()   # ARMED -> WAITING; the C6 edge will fire it
 
                 ser.reset_input_buffer()
                 ser.write(b"P0000\n")
