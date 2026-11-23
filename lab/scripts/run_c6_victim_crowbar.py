@@ -187,6 +187,14 @@ def main() -> None:
                         if args.reset:
                             cat.target_reset(args.reset_gp, 10)
                             time.sleep(args.settle_ms / 1000.0)
+                            # Re-open with DTR=RTS=False to force a normal boot
+                            # even if the previous attempt left the bridge in
+                            # download mode or held the C6 in reset.
+                            try:
+                                ser.close()
+                            except Exception:  # noqa: BLE001
+                                pass
+                            ser = open_c6(port)
                             if not wait_ready(ser, 3.0):
                                 print(f"[{n}] C6 not READY after reset — skipping", flush=True)
                                 continue
