@@ -62,7 +62,8 @@
         <tr><td>Última respuesta</td><td id="last">—</td></tr>
         <tr><td>Crowbar</td><td id="cbstate">—</td></tr>
         <tr><td>Error</td><td id="cberr">—</td></tr>
-        <tr><td>delay real</td><td id="cbdelay">—</td></tr>
+        <tr><td>delay inicial</td><td id="cbdelay">—</td></tr>
+        <tr><td>delay entre pulsos</td><td id="cbdelay2">—</td></tr>
         <tr><td>width real</td><td id="cbwidth">—</td></tr>
         <tr><td>pulsos</td><td id="cbrep">—</td></tr>
       </table>
@@ -99,8 +100,10 @@
         <button id="setpin">Guardar PIN</button>
         <button id="go">GO ↑</button>
       </div>
-      <label>Delay <span class="val" id="dVal">0 µs</span></label>
-      <input type="range" id="delay" min="0" max="200" step="1" value="0">
+      <label>Delay inicial <span class="val" id="dVal">0 µs</span></label>
+      <input type="range" id="delay" min="0" max="300" step="1" value="0">
+      <label>Delay entre pulsos <span class="val" id="d2Val">0 µs</span></label>
+      <input type="range" id="delay2" min="0" max="300" step="1" value="0">
       <label>Ancho de pulso <span class="val" id="wVal">1000 ns</span></label>
       <input type="range" id="width" min="100" max="50000" step="100" value="1000">
       <label>Repeticiones <span class="val" id="rVal">1</span></label>
@@ -128,8 +131,8 @@ const $ = id => document.getElementById(id);
 let running = false;
 function params() {
   return {
-    delay: +$('delay').value, width: +$('width').value,
-    repeat: +$('repeat').value, output: 'hp'
+    delay0: +$('delay').value, delay1: +$('delay2').value,
+    width: +$('width').value, repeat: +$('repeat').value, output: 'hp'
   };
 }
 async function action(body) {
@@ -147,6 +150,7 @@ async function refresh() {
   $('cbstate').textContent = s.crowbar.state;
   $('cberr').textContent = s.crowbar.err;
   $('cbdelay').textContent = s.crowbar.delay_us + ' µs';
+  $('cbdelay2').textContent = (s.crowbar.delay2_us ?? 0) + ' µs';
   $('cbwidth').textContent = s.crowbar.width_ns + ' ns';
   $('cbrep').textContent = 'x' + s.crowbar.repeat;
   $('log').innerHTML = s.log.map(l => `<div><span class="t">${l.t}</span>${l.text}</div>`).join('');
@@ -178,6 +182,7 @@ $('capture').onclick = async () => { await action({cmd:'capture', ...params()});
 $('seq').onclick = sequence;
 $('stop').onclick = () => { running = false; $('seq').disabled = false; mark(0); };
 $('delay').oninput = () => $('dVal').textContent = $('delay').value + ' µs';
+$('delay2').oninput = () => $('d2Val').textContent = $('delay2').value + ' µs';
 $('width').oninput = () => $('wVal').textContent = $('width').value + ' ns';
 $('repeat').oninput = () => $('rVal').textContent = $('repeat').value;
 $('pace').oninput = () => $('paceVal').textContent = $('pace').value + ' ms';

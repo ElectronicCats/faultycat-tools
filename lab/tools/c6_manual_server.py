@@ -12,6 +12,7 @@ Endpoints:
 """
 from __future__ import annotations
 
+import glob
 import json
 import sys
 import threading
@@ -27,7 +28,19 @@ import faultycat as fc  # noqa: E402
 from faultycmd.core.framing import FrameTimeout  # noqa: E402
 
 PREFIXES = ("GPIO:", "SHELL:", "ADC:")
-C6_PORT = "/dev/ttyUSB0"
+def find_c6_port() -> str | None:
+    for p in ["/dev/ttyUSB0"] + sorted(glob.glob("/dev/ttyUSB*")):
+        try:
+            s = serial.Serial(p, 115200, timeout=0.05)
+            s.dtr = False
+            s.rts = False
+            s.close()
+            return p
+        except Exception:  # noqa: BLE001
+            pass
+    return None
+
+C6_PORT = None  # auto-discovered; the CP210x can re-enumerate
 HTML = Path(__file__).with_name("c6_manual.html")
 CAPTURE = ROOT / "runs" / "crowbar_adc_review.png"
 
@@ -74,7 +87,11 @@ def connect() -> None:
     """Open a fresh FaultyCat session and C6 UART (idempotent)."""
     global cat, ser
     disconnect()
+    global C6_PORT
     cat = fc.connect()
+    C6_PORT = find_c6_port()
+    if C6_PORT is None:
+        raise RuntimeError("C6 UART not found (no /dev/ttyUSB* answered)")
     ser = serial.Serial(C6_PORT, 115200, timeout=0.2)
     ser.dtr = False
     ser.rts = False
@@ -82,7 +99,7 @@ def connect() -> None:
     ser.reset_input_buffer()
     cat.scanner.client.send_line("gpio 2 0", accept_prefixes=PREFIXES)
     state["connected"] = True
-    log("Conectado. FaultyCat + C6 listos.")
+    log(f"Conectado. FaultyCat + C6 en {C6_PORT}.")
 
 
 def reconnect() -> None:
@@ -135,7 +152,8 @@ def act(req: dict) -> None:
         state["led"] = "green" if "GRANTED" in r else ("red" if "DENIED" in r else state["led"])
         log(f"GO -> {r or '(sin respuesta)'}")
     elif cmd == "fire":
-        delay = int(req.get("delay", 0))
+        delay0 = int(req.get("delay0", req.get("delay", 0)))
+        delay1 = int(req.get("delay1", delay0))
         width = int(req.get("width", 1000))
         repeat = int(req.get("repeat", 1))
         output = str(req.get("output", "hp"))
@@ -146,23 +164,46 @@ def act(req: dict) -> None:
             pass
         cb.trigger = fc.CrowbarTrigger.EXT_RISING
         cb.output = fc.CrowbarOutput.LP if output == "lp" else fc.CrowbarOutput.HP
-        cb.delay_us = delay
         cb.width_ns = width
-        cb.repeat = repeat
-        cb.arm()
-        cb.fire()
-        cat.scanner.client.send_line("gpio 2 1", accept_prefixes=PREFIXES)
-        time.sleep(0.4)
-        r = read_reply(0.8)
-        cat.scanner.client.send_line("gpio 2 0", accept_prefixes=PREFIXES)
+
+        if delay1 == delay0:
+            # Single configured delay: use the on-device multipulse engine.
+            cb.delay_us = delay0
+            cb.repeat = repeat
+            cb.arm()
+            cb.fire()
+            cat.scanner.client.send_line("gpio 2 1", accept_prefixes=PREFIXES)
+            time.sleep(0.4)
+            r = read_reply(0.8)
+            cat.scanner.client.send_line("gpio 2 0", accept_prefixes=PREFIXES)
+        else:
+            # Two distinct delays: fire each pulse from the host so the first
+            # uses delay0 and every subsequent pulse uses delay1.
+            r = ""
+            for i in range(repeat):
+                try:
+                    cb.disarm()
+                except Exception:  # noqa: BLE001
+                    pass
+                cb.delay_us = delay0 if i == 0 else delay1
+                cb.repeat = 1
+                cb.arm()
+                cb.fire()
+                cat.scanner.client.send_line("gpio 2 1", accept_prefixes=PREFIXES)
+                time.sleep(0.05)
+                cat.scanner.client.send_line("gpio 2 0", accept_prefixes=PREFIXES)
+                if i == repeat - 1:
+                    r = read_reply(0.8)
+                time.sleep(0.02)
         st = cb.status
         state["crowbar"] = {
             "state": st.state.name, "err": st.err.name,
-            "delay_us": st.delay_us_actual, "width_ns": st.pulse_width_ns_actual,
+            "delay_us": delay0, "delay2_us": delay1,
+            "width_ns": st.pulse_width_ns_actual,
             "repeat": repeat,
         }
         state["led"] = "green" if "GRANTED" in r else ("red" if "DENIED" in r else "yellow")
-        log(f"CROWBAR delay={delay}us width={width}ns x{repeat} {output} -> "
+        log(f"CROWBAR d0={delay0}us d1={delay1}us w={width}ns x{repeat} {output} -> "
             f"{st.state.name}/{st.err.name} | {r[:50] or '(sin respuesta)'}")
         try:
             cb.disarm()
@@ -259,7 +300,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    connect()
+    try:
+        connect()
+    except Exception as exc:  # noqa: BLE001
+        state["message"] = f"startup: {type(exc).__name__}: {exc}"
+        log(state["message"])
     print("C6 manual UI: http://localhost:8765", flush=True)
     try:
         ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
