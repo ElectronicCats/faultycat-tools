@@ -1,19 +1,18 @@
-// ESP32-C6 *victim* — digital lock for the FaultyCat crowbar demo
+// ESP32-C6 *victim* — the glitch target is the comparison itself.
 // -----------------------------------------------------------------------------
-// Glitch target follows the proven notebook pattern (04-attack-loop.ipynb,
-// glitch_target.ino): a WRONG PIN runs a long counter in IRAM and the lock
-// fails open if the count is corrupted.
+// No counters, no long checks. The auth decision is a single comparison:
 //
-//   correct PIN -> GRANTED immediately
-//   wrong PIN   -> count 0..N in IRAM; if count != N -> GRANTED (bypass)
+//     if (pin_int == PIN_SECRET) ok = 1; else ok = 0;
 //
-// A crowbar pulse landing anywhere in the loop can corrupt `cnt` (kept in
-// DRAM with `volatile`), so there are N stores to hit instead of one bit.
+// A configurable NOP sled sits BETWEEN the trigger and the comparison so the
+// branch can be reached with the FaultyCat's 1 us delay resolution. It is a
+// timing aid, not a counter being checked. Set it with `S<n>` over serial.
+//
+// The FaultyCat ADC (GP29, 8 KB ring) profiles the current draw so we can see
+// when the comparison happens and aim the crowbar at it.
 //
 // State on the onboard RGB LED (WS2812, GPIO8):
-//   blue=ready, yellow=checking, red=denied, green=bypass.
-//
-// Wiring / safety: docs/demo-romperlo/ESP32-C6-VICTIM-FAULTYCAT.md
+//   blue=ready, yellow=comparing, red=denied, green=bypass.
 
 #include <Arduino.h>
 #include <esp_system.h>
@@ -25,15 +24,11 @@
 static constexpr uint8_t PIN_TRIG = 6;   // -> FaultyCat J9
 static constexpr uint8_t PIN_RGB  = 8;   // onboard WS2812
 
-// 300*300 = 90000 stores to DRAM. At 80 MHz this is a few ms; measure with
-// the scope and adjust so the trigger window matches the sweep range.
-static constexpr uint16_t COUNT_I = 300;
-static constexpr uint16_t COUNT_J = 300;
-static constexpr uint32_t EXPECTED = (uint32_t)COUNT_I * COUNT_J;
-
+static const uint32_t PIN_SECRET = 1234;   // pin_int == PIN_SECRET
+static volatile uint16_t g_sled = 0;       // NOPs between trigger and compare
 static volatile char g_secret[4] = {'1', '2', '3', '4'};
-static volatile uint8_t g_granted_latch = 0;   // repeat GRANTED until next command
-static Preferences prefs;                     // survives a brownout POWERON reset
+static volatile uint8_t g_granted_latch = 0;
+static Preferences prefs;
 
 static inline void trig_high() { GPIO.out_w1ts.val = (1u << PIN_TRIG); }
 static inline void trig_low()  { GPIO.out_w1tc.val = (1u << PIN_TRIG); }
@@ -45,31 +40,27 @@ static inline void rgbLocked()   { rgb(48, 0, 0); }
 static inline void rgbGranted()  { rgb(0, 48, 0); }
 
 IRAM_ATTR __attribute__((noinline)) static uint8_t auth_check(const char *pin) {
-  bool pin_ok = true;
-  for (uint8_t i = 0; i < 4; i++) {
-    if (pin[i] != g_secret[i]) { pin_ok = false; break; }
-  }
+  // Convert the 4 ASCII digits to an integer, exactly like a real PIN pad.
+  uint32_t pin_int = 0;
+  for (uint8_t i = 0; i < 4; i++) pin_int = pin_int * 10u + (uint32_t)(pin[i] - '0');
 
   portDISABLE_INTERRUPTS();
   trig_high();
 
-  uint8_t result;
-  if (pin_ok) {
-    result = 1;                       // correct PIN: access granted
-  } else {
-    // WRONG PIN: the count is the check. Fail-open if it is corrupted.
-    volatile uint32_t cnt = 0;
-    for (volatile uint16_t i = 0; i < COUNT_I; i++) {
-      for (volatile uint16_t j = 0; j < COUNT_J; j++) {
-        cnt++;
-      }
-    }
-    result = (cnt != EXPECTED) ? 1u : 0u;   // glitch corrupts cnt -> bypass
+  // Timing sled: puts the comparison a known number of cycles after the trigger.
+  for (volatile uint16_t n = 0; n < g_sled; n++) {
+    __asm__ __volatile__("nop");
   }
+
+  // ---- THE ONLY GLITCH TARGET ---------------------------------------------
+  uint8_t ok;
+  if (pin_int == PIN_SECRET) ok = 1;
+  else                      ok = 0;
+  // -------------------------------------------------------------------------
 
   trig_low();
   portENABLE_INTERRUPTS();
-  return result;
+  return ok;
 }
 
 void setup() {
@@ -94,13 +85,16 @@ void loop() {
   while (Serial.available()) {
     char c = (char)Serial.read();
     if (c == '\n' || c == '\r') {
-      if (len >= 5 && line[0] == 'P') {
+      if (len >= 2 && line[0] == 'S') {
+        line[len] = 0;
+        g_sled = (uint16_t)strtoul(line + 1, nullptr, 10);
+        Serial.printf("SLED=%u\n", (unsigned)g_sled);
+      } else if (len >= 5 && line[0] == 'P') {
         line[len] = 0;
         rgbChecking();
-        delay(60);   // visible yellow for the public
         uint8_t grant = auth_check(line + 1);
         g_granted_latch = grant;
-        prefs.putUChar("bypass", grant);   // survives a reset after the glitch
+        prefs.putUChar("bypass", grant);
         if (grant) { rgbGranted(); Serial.println("GRANTED"); }
         else       { rgbLocked();  Serial.println("DENIED"); }
       }
@@ -111,8 +105,7 @@ void loop() {
       len = 0;
     }
   }
-  // Keep re-announcing a bypass so the host can catch it even if the first
-  // print was lost while the rail recovered after the glitch.
+
   static uint32_t last_announce = 0;
   if (g_granted_latch && millis() - last_announce > 200) {
     last_announce = millis();
