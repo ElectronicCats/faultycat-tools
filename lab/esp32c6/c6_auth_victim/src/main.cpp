@@ -28,6 +28,7 @@ static const uint32_t PIN_SECRET = 1234;
 static volatile uint16_t g_sled = 0;
 static char g_pin[5] = {'0', '0', '0', '0', 0};
 static volatile uint8_t g_granted_latch = 0;
+static volatile bool g_auto = false;   // self-trigger for on-device campaigns
 static Preferences prefs;
 
 static inline void check_high() { GPIO.out_w1ts.val = (1u << PIN_CHECK); }
@@ -95,7 +96,10 @@ void loop() {
   while (Serial.available()) {
     char c = (char)Serial.read();
     if (c == '\n' || c == '\r') {
-      if (len >= 2 && line[0] == 'S') {
+      if (len >= 1 && line[0] == 'A') {
+        g_auto = !g_auto;
+        Serial.printf("AUTO=%d\n", g_auto ? 1 : 0);
+      } else if (len >= 2 && line[0] == 'S') {
         line[len] = 0;
         g_sled = (uint16_t)strtoul(line + 1, nullptr, 10);
         Serial.printf("SLED=%u\n", (unsigned)g_sled);
@@ -117,6 +121,14 @@ void loop() {
   bool go = go_level();
   if (go && !go_prev) run_and_report();
   go_prev = go;
+
+  // Auto mode: the C6 supplies its own trigger periodically, so the host
+  // campaign does not have to drive GO from another thread/CDC.
+  static uint32_t last_auto = 0;
+  if (g_auto && millis() - last_auto > 120) {
+    last_auto = millis();
+    run_and_report();
+  }
 
   static uint32_t last_announce = 0;
   if (g_granted_latch && millis() - last_announce > 200) {
