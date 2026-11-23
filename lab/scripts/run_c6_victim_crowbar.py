@@ -13,7 +13,7 @@ Wiring (see docs/demo-romperlo/ESP32-C6-VICTIM-FAULTYCAT.md):
   * C6 UART USB cable        -> --c6-port (logs / DENIED / GRANTED)
 
 Every attempt:
-  1. reset C6 via the scanner shell, wait for READY
+  1. optionally reset C6 via the scanner shell (needs --reset and CH0 -> RST)
   2. configure crowbar HP + EXT_RISING with this (delay, width)
   3. arm, send `P0000\\n` to the C6 (its GPIO6 edge fires the crowbar)
   4. read DENIED / GRANTED / BOOT from the C6 and crowbar status
@@ -103,6 +103,9 @@ def main() -> None:
                     help="crowbar width axis in ns, START:END:STEP")
     ap.add_argument("--reset-gp", type=int, default=0,
                     help="FaultyCat scanner GPIO wired to C6 RST (default CH0/GP0)")
+    ap.add_argument("--reset", action="store_true",
+                    help="pulse C6 RST before every attempt (needs CH0 -> RST wired); "
+                         "default off: the firmware resets g_ok on each command")
     ap.add_argument("--out", default="runs/esp32c6-victim-crowbar.jsonl")
     ap.add_argument("--settle-ms", type=int, default=30, help="post-reset settle")
     args = ap.parse_args()
@@ -132,11 +135,17 @@ def main() -> None:
                 except Exception:  # noqa: BLE001 — "not armed" is normal
                     pass
 
-                cat.target_reset(args.reset_gp, 10)
-                time.sleep(args.settle_ms / 1000.0)
-                if not wait_ready(ser, 3.0):
-                    print(f"[{n}] C6 not READY after reset — skipping", flush=True)
-                    continue
+                if args.reset:
+                    cat.target_reset(args.reset_gp, 10)
+                    time.sleep(args.settle_ms / 1000.0)
+                    if not wait_ready(ser, 3.0):
+                        print(f"[{n}] C6 not READY after reset — skipping", flush=True)
+                        continue
+                else:
+                    # No RST line wired: the target firmware reinitialises g_ok
+                    # on every P command, so a fresh boot is not required.
+                    ser.reset_input_buffer()
+                    time.sleep(args.settle_ms / 1000.0)
 
                 cat.crowbar.trigger = fc.CrowbarTrigger.EXT_RISING
                 cat.crowbar.output = fc.CrowbarOutput.HP
