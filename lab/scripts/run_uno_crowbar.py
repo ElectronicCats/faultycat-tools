@@ -42,6 +42,8 @@ def main() -> None:
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--rst-gp", type=int, default=2)
     ap.add_argument("--baud", type=int, default=9600)
+    ap.add_argument("--output", choices=("lp", "hp"), default="lp",
+                    help="crowbar MOSFET path (start with lp)")
     ap.add_argument("--out", default="runs/uno-crowbar.jsonl")
     args = ap.parse_args()
 
@@ -73,7 +75,8 @@ def main() -> None:
                         except Exception:  # noqa: BLE001
                             pass
                         cb.trigger = fc.CrowbarTrigger.EXT_RISING
-                        cb.output = fc.CrowbarOutput.HP
+                        cb.output = (fc.CrowbarOutput.LP if args.output == "lp"
+                                     else fc.CrowbarOutput.HP)
                         cb.delay_us = int(d)
                         cb.width_ns = int(w)
                         cb.repeat = int(args.repeat)
