@@ -58,6 +58,7 @@
       <div id="led" class="led blue"></div>
       <div id="ledLabel" class="led-label">AZUL · listo</div>
       <table class="kv">
+        <tr><td>Conexión</td><td id="conn">—</td></tr>
         <tr><td>Última respuesta</td><td id="last">—</td></tr>
         <tr><td>Crowbar</td><td id="cbstate">—</td></tr>
         <tr><td>Error</td><td id="cberr">—</td></tr>
@@ -87,6 +88,11 @@
   <div>
     <div class="card">
       <h2>Controles manuales</h2>
+      <div class="row">
+        <button id="connect">Conectar</button>
+        <button id="disconnect">Desconectar</button>
+        <button id="reconnect">Reconectar</button>
+      </div>
       <div class="row">
         <button id="reset">Reset C6</button>
         <input type="text" id="pin" value="0000" maxlength="4">
@@ -136,6 +142,7 @@ async function refresh() {
   $('led').className = 'led ' + cls;
   const names = {blue:'AZUL · listo', yellow:'AMARILLO · comprobando', red:'ROJO · denegado', green:'VERDE · bypass/concedido'};
   $('ledLabel').textContent = names[cls] || cls;
+  $('conn').textContent = s.connected ? '● conectado' : '○ desconectado';
   $('last').textContent = s.last_reply || '—';
   $('cbstate').textContent = s.crowbar.state;
   $('cberr').textContent = s.crowbar.err;
@@ -160,6 +167,9 @@ async function sequence() {
   $('wave').src = '/waveform.png?t=' + Date.now();
   mark(0); running = false; $('seq').disabled = false;
 }
+$('connect').onclick = async () => { await action({cmd:'connect'}); refresh(); };
+$('disconnect').onclick = async () => { await action({cmd:'disconnect'}); refresh(); };
+$('reconnect').onclick = async () => { await action({cmd:'reconnect'}); refresh(); };
 $('reset').onclick = async () => { await action({cmd:'reset'}); refresh(); };
 $('setpin').onclick = async () => { await action({cmd:'pin', pin:$('pin').value}); refresh(); };
 $('go').onclick = async () => { await action({cmd:'go'}); refresh(); };

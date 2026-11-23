@@ -39,6 +39,7 @@ state = {
     "log": [],
     "message": "",
     "step": 0,
+    "connected": False,
 }
 cat = None
 ser = None
@@ -50,8 +51,29 @@ def log(line: str) -> None:
     state["last_reply"] = line
 
 
-def connect() -> None:
+def disconnect() -> None:
+    """Release every CDC/UART handle so other tools can use the ports."""
     global cat, ser
+    if ser is not None:
+        try:
+            ser.close()
+        except Exception:  # noqa: BLE001
+            pass
+        ser = None
+    if cat is not None:
+        try:
+            cat.close()
+        except Exception:  # noqa: BLE001
+            pass
+        cat = None
+    state["connected"] = False
+    log("Desconectado. Puertos liberados.")
+
+
+def connect() -> None:
+    """Open a fresh FaultyCat session and C6 UART (idempotent)."""
+    global cat, ser
+    disconnect()
     cat = fc.connect()
     ser = serial.Serial(C6_PORT, 115200, timeout=0.2)
     ser.dtr = False
@@ -59,7 +81,12 @@ def connect() -> None:
     time.sleep(0.8)
     ser.reset_input_buffer()
     cat.scanner.client.send_line("gpio 2 0", accept_prefixes=PREFIXES)
+    state["connected"] = True
     log("Conectado. FaultyCat + C6 listos.")
+
+
+def reconnect() -> None:
+    connect()
 
 
 def read_reply(timeout: float = 0.6) -> str:
@@ -80,7 +107,13 @@ def read_reply(timeout: float = 0.6) -> str:
 
 def act(req: dict) -> None:
     cmd = req.get("cmd")
-    if cmd == "reset":
+    if cmd == "connect":
+        connect()
+    elif cmd == "disconnect":
+        disconnect()
+    elif cmd == "reconnect":
+        reconnect()
+    elif cmd == "reset":
         cat.target_reset(0, 10)
         time.sleep(1.2)
         ser.reset_input_buffer()
@@ -219,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
                 state["message"] = f"{type(exc).__name__}: {exc}"
                 log(state["message"])
                 try:
-                    connect()
+                    reconnect()
                 except Exception:  # noqa: BLE001
                     pass
         self._send(json.dumps({"message": state["message"]}).encode(), "application/json")
@@ -231,7 +264,4 @@ if __name__ == "__main__":
     try:
         ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
     finally:
-        if ser:
-            ser.close()
-        if cat:
-            cat.close()
+        disconnect()
