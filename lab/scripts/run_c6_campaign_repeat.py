@@ -7,6 +7,7 @@ edges without a host thread driving GO (which hung the scanner CDC).
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import threading
@@ -22,6 +23,18 @@ PREFIXES = ("GPIO:", "ADC:", "SHELL:")
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sled", type=int, default=1000)
+    ap.add_argument("--repeat", type=int, default=4)
+    ap.add_argument("--delay", default="0:40:2")
+    ap.add_argument("--width", default="1000:10000:500")
+    ap.add_argument("--out", default="runs/esp32c6-campaign-repeat4.jsonl")
+    args = ap.parse_args()
+
+    def axis(s):
+        p = [int(x) for x in s.split(":")]
+        return (p[0], p[1], p[2]) if len(p) == 3 else (p[0], p[0], 0)
+
     cat = fc.connect()
     cb = cat.crowbar
     try:
@@ -32,14 +45,14 @@ def main() -> None:
     cb.output = fc.CrowbarOutput.HP
     cb.delay_us = 0
     cb.width_ns = 1000
-    cb.repeat = 4  # extended CONFIGURE; the campaign now preserves this
+    cb.repeat = args.repeat  # extended CONFIGURE; the campaign now preserves this
 
     ser = serial.Serial("/dev/ttyUSB0", 115200, timeout=0.2)
     ser.dtr = False
     ser.rts = False
     time.sleep(1.0)
     ser.reset_input_buffer()
-    ser.write(b"S1000\n")
+    ser.write(f"S{args.sled}\n".encode())
     time.sleep(0.08)
     ser.write(b"A\n")  # self-trigger mode
     time.sleep(0.08)
@@ -59,12 +72,12 @@ def main() -> None:
     t = threading.Thread(target=uart_reader, daemon=True)
     t.start()
 
-    out = Path("runs/esp32c6-campaign-repeat4.jsonl")
+    out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     camp = cat.campaign("crowbar").configure(
-        delay=(0, 40, 2), width=(1000, 10000, 500), power=(2, 2, 0), settle_ms=50
+        delay=axis(args.delay), width=axis(args.width), power=(2, 2, 0), settle_ms=50
     )
-    print("campaign start: delay 0..40us, width 1..10us, HP, repeat=4", flush=True)
+    print(f"campaign start: delay={args.delay} width={args.width} HP repeat={args.repeat}", flush=True)
     try:
         results = camp.run(progress=False)
     finally:
