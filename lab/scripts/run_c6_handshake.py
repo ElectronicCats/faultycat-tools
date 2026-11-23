@@ -70,6 +70,10 @@ def main() -> None:
     ap.add_argument("--sled", type=int, default=1000)
     ap.add_argument("--delay", type=axis, default=axis("0:30:2"))
     ap.add_argument("--width", type=axis, default=axis("1000:8000:500"))
+    ap.add_argument("--repeat", type=int, default=1,
+                    help="glitch pulses per trigger (1..8192); delay is the inter-pulse gap")
+    ap.add_argument("--output", choices=("lp", "hp"), default="hp",
+                    help="crowbar MOSFET path")
     ap.add_argument("--out", default="runs/esp32c6-handshake.jsonl")
     ap.add_argument("--read-ms", type=int, default=3000,
                     help="serial read window after GO (short for brute force)")
@@ -118,10 +122,11 @@ def main() -> None:
                         except Exception:  # noqa: BLE001
                             pass
                         cb.trigger = fc.CrowbarTrigger.EXT_RISING
-                        cb.output = fc.CrowbarOutput.HP
+                        cb.output = (fc.CrowbarOutput.LP if args.output == "lp"
+                                     else fc.CrowbarOutput.HP)
                         cb.delay_us = int(d)
                         cb.width_ns = int(w)
-                        cb.repeat = 1
+                        cb.repeat = int(args.repeat)
                         cb.arm()
                         cb.fire()
 
