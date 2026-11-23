@@ -48,12 +48,23 @@ def main() -> None:
     print(cat.scanner.client.send_line("adc start", accept_prefixes=PREFIXES))
     s.reset_input_buffer()
     s.write(b"P0000\n")
-    time.sleep(0.8)
-    reply = s.read_all().decode("utf-8", "replace").strip()
-    print("target reply:", repr(reply))
+    # Stop the ring as soon as the target answers, so the comparison is
+    # still inside the last 8192 samples (the ring wraps every ~16 ms).
+    reply = ""
+    end = time.monotonic() + 0.3
+    while time.monotonic() < end:
+        if s.in_waiting:
+            c = s.read(1).decode("utf-8", "replace")
+            if c == "\n":
+                break
+            reply += c
+        else:
+            time.sleep(0.0005)
+    print("target reply:", repr(reply.strip()))
     print(cat.scanner.client.send_line("adc stop", accept_prefixes=PREFIXES))
 
-    raw = cat.emfi.capture(0, 8192)
+    # CAPTURE frames are limited to 512 B; stitch the full 8 KB ring.
+    raw = b"".join(bytes(cat.emfi.capture(off, 512)) for off in range(0, 8192, 512))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(str(out) + ".bin", "wb") as fh:
