@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaultyCat · C6 manual (velocidad humana)</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --txt:#e6edf3; --muted:#8b949e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.5 system-ui,sans-serif; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:17px; }
+  header small { color:var(--muted); }
+  .grid { display:grid; grid-template-columns: 320px 1fr; gap:16px; padding:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  .led { width:90px; height:90px; border-radius:50%; margin:8px auto; background:#222;
+         box-shadow:0 0 0 6px #0004, inset 0 0 20px #0008; transition:background .25s, box-shadow .25s; }
+  .led.blue   { background:#1f6feb; box-shadow:0 0 26px #1f6feb, inset 0 0 12px #9fd0ff; }
+  .led.yellow { background:#d29922; box-shadow:0 0 26px #d29922, inset 0 0 12px #ffe08a; }
+  .led.red    { background:#da3633; box-shadow:0 0 26px #da3633, inset 0 0 12px #ffb0ad; }
+  .led.green  { background:#2ea043; box-shadow:0 0 26px #2ea043, inset 0 0 12px #b7f7c2; }
+  .led-label { text-align:center; color:var(--muted); font-size:12px; }
+  button { background:#21262d; color:var(--txt); border:1px solid var(--line); border-radius:6px;
+           padding:7px 12px; cursor:pointer; font:inherit; }
+  button:hover { background:#30363d; border-color:#8b949e; }
+  button.primary { background:#1f6feb; border-color:#1f6feb; color:white; }
+  button.danger { background:#da3633; border-color:#da3633; color:white; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; gap:8px; align-items:center; margin:8px 0; flex-wrap:wrap; }
+  input[type=text] { background:#0d1117; color:var(--txt); border:1px solid var(--line);
+                     border-radius:6px; padding:6px 8px; width:90px; }
+  input[type=range] { width:100%; }
+  label { display:block; margin-top:10px; font-size:12px; color:var(--muted); }
+  .val { float:right; color:var(--txt); font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; }
+  td,th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); font-size:12px; }
+  .kv td:first-child { color:var(--muted); width:120px; }
+  #log { height:230px; overflow:auto; font:12px ui-monospace,monospace; }
+  #log div { padding:2px 0; border-bottom:1px solid #ffffff0d; }
+  #log .t { color:var(--muted); margin-right:8px; }
+  img { width:100%; border:1px solid var(--line); border-radius:6px; background:#000; }
+  .steps { display:flex; gap:6px; margin:10px 0; flex-wrap:wrap; }
+  .step { padding:6px 10px; border:1px solid var(--line); border-radius:6px; color:var(--muted); font-size:12px; }
+  .step.active { border-color:#1f6feb; color:white; background:#1f6feb33; }
+  .note { color:var(--muted); font-size:12px; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FaultyCat · revisión manual del C6 víctima</h1>
+  <small>Servidor local en <code>localhost:8765</code> · mando paso a paso, a velocidad humana</small>
+</header>
+<div class="grid">
+  <div>
+    <div class="card">
+      <h2>Estado del candado</h2>
+      <div id="led" class="led blue"></div>
+      <div id="ledLabel" class="led-label">AZUL · listo</div>
+      <table class="kv">
+        <tr><td>Última respuesta</td><td id="last">—</td></tr>
+        <tr><td>Crowbar</td><td id="cbstate">—</td></tr>
+        <tr><td>Error</td><td id="cberr">—</td></tr>
+        <tr><td>delay real</td><td id="cbdelay">—</td></tr>
+        <tr><td>width real</td><td id="cbwidth">—</td></tr>
+        <tr><td>pulsos</td><td id="cbrep">—</td></tr>
+      </table>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Paso a paso (humano)</h2>
+      <div class="steps">
+        <div class="step" id="s1">1 · Reset</div>
+        <div class="step" id="s2">2 · PIN</div>
+        <div class="step" id="s3">3 · GO</div>
+        <div class="step" id="s4">4 · Crowbar</div>
+      </div>
+      <label>Pausa entre pasos <span class="val" id="paceVal">1000 ms</span></label>
+      <input type="range" id="pace" min="200" max="4000" step="100" value="1000">
+      <div class="row">
+        <button id="seq" class="primary">▶ Secuencia completa</button>
+        <button id="stop">■ Parar</button>
+      </div>
+      <div class="note">PIN incorrecto por defecto: <code>0000</code>. El LED pasa por amarillo mientras comprueba.</div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Controles manuales</h2>
+      <div class="row">
+        <button id="reset">Reset C6</button>
+        <input type="text" id="pin" value="0000" maxlength="4">
+        <button id="setpin">Guardar PIN</button>
+        <button id="go">GO ↑</button>
+      </div>
+      <label>Delay <span class="val" id="dVal">0 µs</span></label>
+      <input type="range" id="delay" min="0" max="200" step="1" value="0">
+      <label>Ancho de pulso <span class="val" id="wVal">1000 ns</span></label>
+      <input type="range" id="width" min="100" max="50000" step="100" value="1000">
+      <label>Repeticiones <span class="val" id="rVal">1</span></label>
+      <input type="range" id="repeat" min="1" max="8" step="1" value="1">
+      <div class="row">
+        <button id="fire" class="danger">⚡ Disparar crowbar</button>
+        <button id="capture">📈 Capturar ADC del salto</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h2>Osciloscopio ADC · GP29 sobre ESP_3V3</h2>
+      <img id="wave" src="/waveform.png?t=0" alt="Captura ADC">
+      <div class="note">El anillo ADC muestreo a velocidad máxima. Un salto real de crowbar aparece como una caída; en este montaje apenas ~3 cuentas aunque el firmware reporte <code>FIRED</code>.</div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h2>Registro</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let running = false;
+function params() {
+  return {
+    delay: +$('delay').value, width: +$('width').value,
+    repeat: +$('repeat').value, output: 'hp'
+  };
+}
+async function action(body) {
+  const r = await fetch('/action', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  return r.json();
+}
+async function refresh() {
+  const s = await (await fetch('/status')).json();
+  const cls = (s.led || 'blue').toLowerCase();
+  $('led').className = 'led ' + cls;
+  const names = {blue:'AZUL · listo', yellow:'AMARILLO · comprobando', red:'ROJO · denegado', green:'VERDE · bypass/concedido'};
+  $('ledLabel').textContent = names[cls] || cls;
+  $('last').textContent = s.last_reply || '—';
+  $('cbstate').textContent = s.crowbar.state;
+  $('cberr').textContent = s.crowbar.err;
+  $('cbdelay').textContent = s.crowbar.delay_us + ' µs';
+  $('cbwidth').textContent = s.crowbar.width_ns + ' ns';
+  $('cbrep').textContent = 'x' + s.crowbar.repeat;
+  $('log').innerHTML = s.log.map(l => `<div><span class="t">${l.t}</span>${l.text}</div>`).join('');
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function mark(n) {
+  for (let i=1;i<=4;i++) $('s'+i).classList.toggle('active', i===n);
+}
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+async function sequence() {
+  if (running) return;
+  running = true; $('seq').disabled = true;
+  const pace = +$('pace').value;
+  mark(1); await action({cmd:'reset'}); await refresh(); await sleep(pace);
+  mark(2); await action({cmd:'pin', pin:$('pin').value}); await refresh(); await sleep(pace);
+  mark(3); await action({cmd:'go'}); await refresh(); await sleep(pace);
+  mark(4); await action({cmd:'fire', ...params()}); await refresh();
+  $('wave').src = '/waveform.png?t=' + Date.now();
+  mark(0); running = false; $('seq').disabled = false;
+}
+$('reset').onclick = async () => { await action({cmd:'reset'}); refresh(); };
+$('setpin').onclick = async () => { await action({cmd:'pin', pin:$('pin').value}); refresh(); };
+$('go').onclick = async () => { await action({cmd:'go'}); refresh(); };
+$('fire').onclick = async () => { await action({cmd:'fire', ...params()}); refresh(); };
+$('capture').onclick = async () => { await action({cmd:'capture', ...params()}); refresh(); $('wave').src = '/waveform.png?t='+Date.now(); };
+$('seq').onclick = sequence;
+$('stop').onclick = () => { running = false; $('seq').disabled = false; mark(0); };
+$('delay').oninput = () => $('dVal').textContent = $('delay').value + ' µs';
+$('width').oninput = () => $('wVal').textContent = $('width').value + ' ns';
+$('repeat').oninput = () => $('rVal').textContent = $('repeat').value;
+$('pace').oninput = () => $('paceVal').textContent = $('pace').value + ' ms';
+setInterval(refresh, 800);
+refresh();
+</script>
+</body>
+</html>
