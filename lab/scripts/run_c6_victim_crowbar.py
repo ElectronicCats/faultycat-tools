@@ -55,11 +55,21 @@ def find_c6_port(preferred: str) -> str | None:
     for p in [preferred] + sorted(glob.glob("/dev/ttyUSB*")):
         try:
             s = serial.Serial(p, 115200, timeout=0.05)
+            s.dtr = False
+            s.rts = False   # don't kick the C6 into download mode while probing
             s.close()
             return p
         except Exception:  # noqa: BLE001
             pass
     return None
+
+
+def open_c6(port: str) -> serial.Serial:
+    """Open C6 UART forcing a clean app boot (DTR=RTS=False = normal boot)."""
+    s = serial.Serial(port, 115200, timeout=0.2)
+    s.dtr = False
+    s.rts = False
+    return s
 
 
 def read_line(ser: serial.Serial, timeout_s: float) -> str:
@@ -136,7 +146,7 @@ def main() -> None:
     port = find_c6_port(args.c6_port)
     if port is None:
         raise SystemExit(f"C6 UART port not found (tried {args.c6_port} and /dev/ttyUSB*)")
-    ser = serial.Serial(port, 115200, timeout=0.2)
+    ser = open_c6(port)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -164,9 +174,16 @@ def main() -> None:
                                 print(f"[{n}] C6 not READY after reset — skipping", flush=True)
                                 continue
                         else:
-                            # No RST line: the firmware resets g_ok on each command.
-                            ser.reset_input_buffer()
-                            time.sleep(args.settle_ms / 1000.0)
+                            # No RST line: emulate a clean reset by cycling
+                            # DTR/RTS (open_c6 forces DTR=RTS=False).
+                            try:
+                                ser.close()
+                            except Exception:  # noqa: BLE001
+                                pass
+                            ser = open_c6(port)
+                            if not wait_ready(ser, 2.0):
+                                print(f"[{n}] C6 not READY — skipping", flush=True)
+                                continue
 
                         cat.crowbar.trigger = fc.CrowbarTrigger.EXT_RISING
                         cat.crowbar.output = fc.CrowbarOutput.HP
@@ -207,7 +224,8 @@ def main() -> None:
                             time.sleep(0.5)
                         if new_port:
                             port = new_port
-                            ser = serial.Serial(port, 115200, timeout=0.2)
+                            ser = open_c6(port)
+                        wait_ready(ser, 2.0)
                         continue
 
                     if "GRANTED" in line:
