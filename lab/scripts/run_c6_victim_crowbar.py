@@ -88,6 +88,21 @@ def read_line(ser: serial.Serial, timeout_s: float) -> str:
     return buf
 
 
+def read_stream(ser: serial.Serial, timeout_s: float) -> str:
+    """Collect every byte for timeout_s; a GRANTED may follow a BOOT banner."""
+    buf = ""
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end:
+        if ser.in_waiting:
+            try:
+                buf += ser.read(ser.in_waiting).decode("utf-8", "replace")
+            except Exception:  # noqa: BLE001
+                break
+        else:
+            time.sleep(0.005)
+    return buf
+
+
 def wait_ready(ser: serial.Serial, timeout_s: float = 3.0) -> bool:
     end = time.monotonic() + timeout_s
     saw_boot = False
@@ -195,7 +210,7 @@ def main() -> None:
 
                         ser.reset_input_buffer()
                         ser.write(b"P0000\n")
-                        line = read_line(ser, 1.0)
+                        line = read_stream(ser, 3.0)
                         state, err = wait_fired(cat, 1.0)
 
                         try:

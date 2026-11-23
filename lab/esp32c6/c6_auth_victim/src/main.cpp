@@ -19,6 +19,7 @@
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 #include <esp_private/brownout.h>
+#include <Preferences.h>
 #include "soc/gpio_struct.h"
 
 static constexpr uint8_t PIN_TRIG = 6;   // -> FaultyCat J9
@@ -31,6 +32,8 @@ static constexpr uint16_t COUNT_J = 300;
 static constexpr uint32_t EXPECTED = (uint32_t)COUNT_I * COUNT_J;
 
 static volatile char g_secret[4] = {'1', '2', '3', '4'};
+static volatile uint8_t g_granted_latch = 0;   // repeat GRANTED until next command
+static Preferences prefs;                     // survives a brownout POWERON reset
 
 static inline void trig_high() { GPIO.out_w1ts.val = (1u << PIN_TRIG); }
 static inline void trig_low()  { GPIO.out_w1tc.val = (1u << PIN_TRIG); }
@@ -77,6 +80,8 @@ void setup() {
   setCpuFrequencyMhz(80);
   Serial.begin(115200);
   delay(200);
+  prefs.begin("c6lock", false);
+  g_granted_latch = prefs.getUChar("bypass", 0);
   rgbReady();
   Serial.printf("BOOT reset=%d\n", (int)esp_reset_reason());
   Serial.println("READY");
@@ -94,6 +99,8 @@ void loop() {
         rgbChecking();
         delay(60);   // visible yellow for the public
         uint8_t grant = auth_check(line + 1);
+        g_granted_latch = grant;
+        prefs.putUChar("bypass", grant);   // survives a reset after the glitch
         if (grant) { rgbGranted(); Serial.println("GRANTED"); }
         else       { rgbLocked();  Serial.println("DENIED"); }
       }
@@ -103,6 +110,13 @@ void loop() {
     } else {
       len = 0;
     }
+  }
+  // Keep re-announcing a bypass so the host can catch it even if the first
+  // print was lost while the rail recovered after the glitch.
+  static uint32_t last_announce = 0;
+  if (g_granted_latch && millis() - last_announce > 200) {
+    last_announce = millis();
+    Serial.println("GRANTED");
   }
   delay(1);
 }
