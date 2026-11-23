@@ -24,6 +24,7 @@ No hardware is required to import this file; nothing is connected at import.
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import sys
 import time
@@ -34,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 import serial  # noqa: E402
 import faultycat as fc  # noqa: E402
+from faultycmd.core.framing import FrameTimeout  # noqa: E402
 
 
 def axis(spec: str) -> list[int]:
@@ -46,6 +48,18 @@ def axis(spec: str) -> list[int]:
     if step <= 0 or end < start:
         raise argparse.ArgumentTypeError("bad axis range")
     return list(range(start, end + 1, step))
+
+
+def find_c6_port(preferred: str) -> str | None:
+    """Re-discover the C6 USB-UART after a glitch re-enumerates it."""
+    for p in [preferred] + sorted(glob.glob("/dev/ttyUSB*")):
+        try:
+            s = serial.Serial(p, 115200, timeout=0.05)
+            s.close()
+            return p
+        except Exception:  # noqa: BLE001
+            pass
+    return None
 
 
 def read_line(ser: serial.Serial, timeout_s: float) -> str:
@@ -108,6 +122,9 @@ def main() -> None:
                          "default off: the firmware resets g_ok on each command")
     ap.add_argument("--out", default="runs/esp32c6-victim-crowbar.jsonl")
     ap.add_argument("--settle-ms", type=int, default=30, help="post-reset settle")
+    ap.add_argument("--repeat", type=int, default=1,
+                    help="glitch pulses per trigger (multipulse, 1..8192); "
+                         "delay_us is the gap before EACH pulse")
     args = ap.parse_args()
 
     cat = fc.connect()
@@ -116,7 +133,10 @@ def main() -> None:
     if cat.scanner is None:
         raise SystemExit("scanner CDC unavailable — needed for target_reset()")
 
-    ser = serial.Serial(args.c6_port, 115200, timeout=0.2)
+    port = find_c6_port(args.c6_port)
+    if port is None:
+        raise SystemExit(f"C6 UART port not found (tried {args.c6_port} and /dev/ttyUSB*)")
+    ser = serial.Serial(port, 115200, timeout=0.2)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -131,38 +151,58 @@ def main() -> None:
                 n += 1
                 t0 = time.monotonic()
                 try:
-                    cat.crowbar.disarm()
-                except Exception:  # noqa: BLE001 — "not armed" is normal
-                    pass
+                    try:
+                        cat.crowbar.disarm()
+                    except Exception:  # noqa: BLE001 — "not armed" is normal
+                        pass
 
-                if args.reset:
-                    cat.target_reset(args.reset_gp, 10)
-                    time.sleep(args.settle_ms / 1000.0)
-                    if not wait_ready(ser, 3.0):
-                        print(f"[{n}] C6 not READY after reset — skipping", flush=True)
-                        continue
-                else:
-                    # No RST line wired: the target firmware reinitialises g_ok
-                    # on every P command, so a fresh boot is not required.
+                    if args.reset:
+                        cat.target_reset(args.reset_gp, 10)
+                        time.sleep(args.settle_ms / 1000.0)
+                        if not wait_ready(ser, 3.0):
+                            print(f"[{n}] C6 not READY after reset — skipping", flush=True)
+                            continue
+                    else:
+                        # No RST line: the firmware resets g_ok on each command.
+                        ser.reset_input_buffer()
+                        time.sleep(args.settle_ms / 1000.0)
+
+                    cat.crowbar.trigger = fc.CrowbarTrigger.EXT_RISING
+                    cat.crowbar.output = fc.CrowbarOutput.HP
+                    cat.crowbar.delay_us = int(d)
+                    cat.crowbar.width_ns = int(w)
+                    cat.crowbar.repeat = int(args.repeat)
+                    cat.crowbar.arm()
+                    cat.crowbar.fire()   # ARMED -> WAITING; the C6 edge fires it
+
                     ser.reset_input_buffer()
-                    time.sleep(args.settle_ms / 1000.0)
+                    ser.write(b"P0000\n")
+                    line = read_line(ser, 1.0)
+                    state, err = wait_fired(cat, 1.0)
 
-                cat.crowbar.trigger = fc.CrowbarTrigger.EXT_RISING
-                cat.crowbar.output = fc.CrowbarOutput.HP
-                cat.crowbar.delay_us = int(d)
-                cat.crowbar.width_ns = int(w)
-                cat.crowbar.arm()
-                cat.crowbar.fire()   # ARMED -> WAITING; the C6 edge will fire it
+                    try:
+                        cat.crowbar.disarm()
+                    except Exception:  # noqa: BLE001
+                        pass
 
-                ser.reset_input_buffer()
-                ser.write(b"P0000\n")
-                line = read_line(ser, 1.0)
-                state, err = wait_fired(cat, 1.0)
-
-                try:
-                    cat.crowbar.disarm()
-                except Exception:  # noqa: BLE001
-                    pass
+                except (FrameTimeout, ConnectionError, serial.SerialException,
+                        fc.EngineError) as exc:
+                    # A glitch can drop the FaultyCat or re-enumerate the C6.
+                    print(f"[{n}] recover: {type(exc).__name__}: {exc}", flush=True)
+                    try:
+                        cat = cat.reconnect()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    try:
+                        ser.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    new_port = find_c6_port(port)
+                    if new_port:
+                        port = new_port
+                        ser = serial.Serial(port, 115200, timeout=0.2)
+                    time.sleep(0.5)
+                    continue
 
                 if "GRANTED" in line:
                     result = "granted"
