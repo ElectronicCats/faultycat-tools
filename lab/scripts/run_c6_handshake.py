@@ -71,6 +71,10 @@ def main() -> None:
     ap.add_argument("--delay", type=axis, default=axis("0:30:2"))
     ap.add_argument("--width", type=axis, default=axis("1000:8000:500"))
     ap.add_argument("--out", default="runs/esp32c6-handshake.jsonl")
+    ap.add_argument("--read-ms", type=int, default=3000,
+                    help="serial read window after GO (short for brute force)")
+    ap.add_argument("--settle-ms", type=int, default=1000,
+                    help="wait after hardware reset")
     args = ap.parse_args()
 
     cat = fc.connect()
@@ -123,7 +127,7 @@ def main() -> None:
 
                         # 3. GO -> C6 starts the comparison
                         gpio(cat, args.go_ch, 1)
-                        line = read_stream(ser, 3.0)
+                        line = read_stream(ser, args.read_ms / 1000.0)
                         gpio(cat, args.go_ch, 0)
                         try:
                             cb.disarm()
@@ -173,7 +177,7 @@ def main() -> None:
 
                     # 4. reset for a clean next attempt
                     cat.target_reset(args.rst_gp, 10)
-                    time.sleep(1.0)
+                    time.sleep(args.settle_ms / 1000.0)
                     ser.reset_input_buffer()
                     wait_ready(ser)
                     ser.write(f"S{args.sled}\n".encode())
