@@ -1,22 +1,22 @@
 // ATmega328P "digital lock" target — demo "rómpelo"
 // -----------------------------------------------------------------------------
-// 3.3 V, 8 MHz. Wrong PIN -> DENIED; correct PIN -> GRANTED.
+// Arduino Uno (ATmega328P, 5 V, 16 MHz). Wrong PIN -> DENIED; right -> GRANTED.
 //
-// The auth check deliberately keeps a volatile flag in SRAM and a long loop:
-// a crowbar glitch on VCC during the loop can flip g_ok from 0 to nonzero,
-// turning a wrong PIN into GRANTED. That is the fault this demo exploits.
+// The auth check keeps a volatile flag in SRAM and a long loop: a crowbar
+// glitch on VCC during the loop can flip g_ok from 0 to nonzero, turning a
+// wrong PIN into GRANTED. That is the fault this demo exploits.
 //
-// Wiring (see docs/demo-romperlo/ESP32-C6-DEMO.md):
-//   PD7 (pin 13) -> C6 GPIO7   trigger, high during the check
-//   PD0 (pin 2)  <- C6 GPIO10  UART RX
-//   PD1 (pin 3)  -> C6 GPIO11  UART TX
-//   PD5 (pin 11) -> red LED + 330R -> GND
-//   PD6 (pin 12) -> green LED + 330R -> GND
-//   RESET (pin 1) <- C6 GPIO18, 10k pull-up to 3.3 V
+// Wiring to FaultyCat v3 (derived from board_v2.h / uart.c / KiCad netlist),
+// with the FaultyCat VREF switch (SW7) at 5 V:
+//   D7  (pin 13, PD7) -> FaultyCat J9 (TRIGGER_IN, GP8)
+//   D0  (pin 2, RXD)  <- FaultyCat J3-2 (CH0/GP0, TX)
+//   D1  (pin 3, TXD)  -> FaultyCat J3-3 (CH1/GP1, RX)
+//   RESET (pin 1)     <- FaultyCat J3-4 (CH2/GP2)
+//   J7 (GLITCHER, HP) -> Uno 5V, GND common
+//   D5 (pin 11) red LED, D6 (pin 12) green LED, 330R each to GND
 //
-// Fuses: external 8 MHz crystal (or internal 8 MHz), BOD disabled for the
-// deepest glitch (ATmega328P datasheet Table 28-5: BODLEVEL 111 = disabled).
-// Verify the fuse bytes with avrdude before writing; see the doc.
+// BOD: for a deeper glitch set BODLEVEL=111 (disabled) or 101 (2.7 V) using
+// avrdude; verify the fuse bytes you read before writing anything.
 
 #include <Arduino.h>
 
