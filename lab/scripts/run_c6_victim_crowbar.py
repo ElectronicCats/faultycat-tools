@@ -150,6 +150,8 @@ def main() -> None:
     ap.add_argument("--repeat", type=int, default=1,
                     help="glitch pulses per trigger (multipulse, 1..8192); "
                          "delay_us is the gap before EACH pulse")
+    ap.add_argument("--sled", type=int, default=0,
+                    help="NOP sled before the if() in the victim (S<n> command)")
     args = ap.parse_args()
 
     cat = fc.connect()
@@ -188,6 +190,10 @@ def main() -> None:
                             if not wait_ready(ser, 3.0):
                                 print(f"[{n}] C6 not READY after reset — skipping", flush=True)
                                 continue
+                            if args.sled:
+                                ser.write(f"S{args.sled}\n".encode())
+                                time.sleep(0.05)
+                                ser.reset_input_buffer()
                         else:
                             # No RST line: emulate a clean reset by cycling
                             # DTR/RTS (open_c6 forces DTR=RTS=False).
@@ -199,6 +205,10 @@ def main() -> None:
                             if not wait_ready(ser, 2.0):
                                 print(f"[{n}] C6 not READY — skipping", flush=True)
                                 continue
+                            if args.sled:
+                                ser.write(f"S{args.sled}\n".encode())
+                                time.sleep(0.05)
+                                ser.reset_input_buffer()
 
                         cat.crowbar.trigger = fc.CrowbarTrigger.EXT_RISING
                         cat.crowbar.output = fc.CrowbarOutput.HP
