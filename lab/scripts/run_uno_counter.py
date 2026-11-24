@@ -19,7 +19,7 @@ Checkpoint: one JSON line per attempt; re-running skips completed points.
 from __future__ import annotations
 
 import argparse
-import json
+import random
 import re
 import sys
 import time
@@ -49,7 +49,13 @@ def main() -> None:
     ap.add_argument("--step", type=int, default=100, help="paso del barrido auto (µs)")
     ap.add_argument("--width", type=int, default=20000, help="ancho del pulso (ns)")
     ap.add_argument("--repeat", type=int, default=1)
+    ap.add_argument("--gap", type=int, default=50, help="delay2 entre pulsos (µs)")
     ap.add_argument("--trials", type=int, default=1)
+    ap.add_argument("--random", type=int, default=0,
+                    help="N puntos 4D aleatorios (fuerza bruta) en vez del barrido lineal")
+    ap.add_argument("--seed", type=lambda s: int(s, 0), default=0xC0FFEE)
+    ap.add_argument("--max-energy", type=int, default=160000,
+                    help="cap width_ns * repeat para el modo aleatorio")
     ap.add_argument("--out", default="runs/uno-counter.jsonl")
     args = ap.parse_args()
 
@@ -72,21 +78,42 @@ def main() -> None:
         raise SystemExit(f"baseline ya corrupto: a={a} b={b} expected={expected}")
     print(f"baseline OK: {line}  (bucle ~{loop_s * 1e6:.0f} µs)", flush=True)
 
-    delays = parse_delays(args.delays, int(loop_s * 1e6), args.step)
-    points = [
-        {"delay0": d, "width": args.width, "repeat": args.repeat}
-        for d in delays
-        for _ in range(args.trials)
-    ]
+    loop_us = int(loop_s * 1e6)
+    if args.random > 0:
+        rng = random.Random(args.seed)
+        points = []
+        seen = set()
+        while len(points) < args.random:
+            d0 = rng.randrange(0, max(1, int(loop_us * 0.95)))
+            w = rng.randrange(20000, 35001, 10)
+            rep = rng.randint(1, 8)
+            d1 = rng.randint(10, 200)
+            if w * rep > args.max_energy:
+                continue
+            key = (d0, w, rep, d1)
+            if key in seen:
+                continue
+            seen.add(key)
+            points.append({"delay0": d0, "width": w, "repeat": rep, "delay1": d1})
+        delays = [0, max(1, int(loop_us * 0.95))]
+        print(f"modo aleatorio: {len(points)} puntos, semilla 0x{args.seed:X}, "
+              f"cap {args.max_energy} ns", flush=True)
+    else:
+        delays = parse_delays(args.delays, loop_us, args.step)
+        points = [
+            {"delay0": d, "width": args.width, "repeat": args.repeat,
+             "delay1": args.gap}
+            for d in delays
+            for _ in range(args.trials)
+        ]
     gc = fc.GlitchController(
-        ["delay0", "width", "repeat"],
+        ["delay0", "width", "repeat", "delay1"],
         groups=("clean", "fault", "reset", "crash", "desync"),
         checkpoint=args.out,
     )
     gc.set_points(points)
     print(f"counter campaign: total={gc.total_points()} done={gc.done_count()} "
-          f"remaining={gc.remaining_points()} delays={delays[0]}..{delays[-1]}",
-          flush=True)
+          f"remaining={gc.remaining_points()}", flush=True)
 
     n = 0
     try:
@@ -100,7 +127,7 @@ def main() -> None:
             cb.trigger = fc.CrowbarTrigger.EXT_RISING
             cb.output = fc.CrowbarOutput.HP
             cb.delay_us = int(p["delay0"])
-            cb.delay2_us = int(p["delay0"])
+            cb.delay2_us = int(p["delay1"])
             cb.width_ns = int(p["width"])
             cb.repeat = int(p["repeat"])
             cb.arm()
@@ -132,8 +159,8 @@ def main() -> None:
 
             gc.add(group, response=resp[:60])
             print(f"[{n}/{gc.total_points()}] d0={p['delay0']:6d} "
-                  f"w={p['width']} rep={p['repeat']} -> {group} {resp[:40]!r}",
-                  flush=True)
+                  f"d1={p['delay1']:3d} w={p['width']} rep={p['repeat']} "
+                  f"-> {group} {resp[:40]!r}", flush=True)
             if group == "fault":
                 print(f"*** FALLO DE CONTEO en delay0={p['delay0']} ***", flush=True)
                 break
