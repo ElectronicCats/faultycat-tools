@@ -173,23 +173,21 @@ class CrowbarEngine:
         self.trigger: CrowbarTrigger | int | str = CrowbarTrigger.EXT_RISING
         self.output: CrowbarOutput | int | str = CrowbarOutput.LP
         self.delay_us: int = 0
+        self.delay2_us: int = 0  # gap between pulses (0 = same as delay_us)
         self.width_ns: int = 100
         self.repeat: int = 1  # pulses per trigger (needs multipulse firmware if >1)
 
     def apply(self) -> None:
         trig = coerce_enum(self.trigger, CrowbarTrigger, field="trigger")
         out = coerce_enum(self.output, CrowbarOutput, field="output")
-        if int(self.repeat) <= 1:
-            self._c.configure(trig, out, int(self.delay_us), int(self.width_ns))
-            return
-        import struct  # noqa: PLC0415
-
-        from faultycmd.protocols.crowbar import CMD_CONFIGURE  # noqa: PLC0415
-
-        payload = bytes([trig, out]) + struct.pack(
-            "<III", int(self.delay_us), int(self.width_ns), int(self.repeat)
+        self._c.configure(
+            trig,
+            out,
+            int(self.delay_us),
+            int(self.width_ns),
+            int(self.repeat),
+            int(self.delay2_us),
         )
-        self._c._raise_on_err(self._c._send(CMD_CONFIGURE, payload))
 
     def arm(self, *, apply: bool = True) -> None:
         if apply:
@@ -216,6 +214,7 @@ class CrowbarEngine:
             ("trigger", str(self.trigger)),
             ("output", str(self.output)),
             ("delay_us", str(self.delay_us)),
+            ("delay2_us", str(self.delay2_us)),
             ("width_ns", str(self.width_ns)),
             ("repeat", str(self.repeat)),
         ]

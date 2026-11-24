@@ -119,10 +119,16 @@ class CrowbarClient(BinaryProtoClient):
         output: CrowbarOutput | int,
         delay_us: int,
         width_ns: int,
+        repeat: int = 1,
+        delay2_us: int | None = None,
     ) -> None:
         payload = bytes([int(trigger), int(output)]) + struct.pack(
             "<II", delay_us, width_ns
         )
+        if repeat != 1 or delay2_us is not None:
+            payload += struct.pack("<I", repeat)
+        if delay2_us is not None:
+            payload += struct.pack("<I", delay2_us)
         self._raise_on_err(self._send(CMD_CONFIGURE, payload))
 
     def arm(self) -> None:
