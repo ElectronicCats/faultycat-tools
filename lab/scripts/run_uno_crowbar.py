@@ -40,6 +40,9 @@ def main() -> None:
     ap.add_argument("--delay", type=axis, default=axis("0:2000:50"), help="us")
     ap.add_argument("--width", type=axis, default=axis("100:12000:500"), help="ns")
     ap.add_argument("--repeat", type=int, default=1)
+    ap.add_argument("--reset", action="store_true",
+                    help="pulse Uno RESET via FaultyCat GP2 before each attempt; "
+                         "default off: the sketch reinitialises g_ok on every P")
     ap.add_argument("--rst-gp", type=int, default=2)
     ap.add_argument("--baud", type=int, default=9600)
     ap.add_argument("--output", choices=("lp", "hp"), default="lp",
@@ -64,10 +67,11 @@ def main() -> None:
                     n += 1
                     t0 = time.monotonic()
                     try:
-                        # clean state via hardware reset (GP2 -> RESET)
-                        cat.target_reset(args.rst_gp, 10)
-                        time.sleep(1.8)  # Uno bootloader + setup
+                        if args.reset:
+                            cat.target_reset(args.rst_gp, 10)
+                            time.sleep(1.8)  # Uno bootloader + setup
                         cat.uart.reset_input()
+                        time.sleep(0.05)
 
                         cb = cat.crowbar
                         try:
@@ -98,8 +102,9 @@ def main() -> None:
                             cat.uart.open(baud=args.baud)
                         except Exception:  # noqa: BLE001
                             pass
-                        cat.target_reset(args.rst_gp, 10)
-                        time.sleep(1.8)
+                        if args.reset:
+                            cat.target_reset(args.rst_gp, 10)
+                            time.sleep(1.8)
                         continue
 
                     s = line.decode("utf-8", "replace").strip()
