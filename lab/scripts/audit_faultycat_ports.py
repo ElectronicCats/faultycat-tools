@@ -66,7 +66,22 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--release", action="store_true",
                     help="cerrar una sesión faultycat propia antes de auditar")
+    ap.add_argument("--reset-usb", action="store_true",
+                    help="resetear el bus USB del FaultyCat antes de auditar "
+                         "(necesita la regla udev de deploy/)")
     args = ap.parse_args()
+
+    if args.reset_usb:
+        try:
+            import faultycat as fc  # noqa: PLC0415
+
+            if fc.usb_bus_reset():
+                print("USBDEVFS_RESET enviado; esperando re-enumeración...\n")
+                time.sleep(2.0)
+            else:
+                print("no hay FaultyCat para resetear\n")
+        except PermissionError as exc:
+            print(f"{exc}\n")
 
     if args.release:
         try:

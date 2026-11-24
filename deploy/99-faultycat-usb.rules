@@ -1,0 +1,12 @@
+# FaultyCat v3 — allow the logged-in user to issue USBDEVFS_RESET on the
+# board without sudo. This is what clears a latched USB PHY after a
+# high-current crowbar pulse (see src/faultycat/recovery.py).
+#
+# Install once:
+#   sudo install -m 644 deploy/99-faultycat-usb.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules
+#   sudo udevadm trigger --attr-match=idVendor=1209
+#
+# The ttyACM nodes are already mode 0666 on this system; this rule covers
+# the usbfs node used by USBDEVFS_RESET.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="fa17", MODE="0666"

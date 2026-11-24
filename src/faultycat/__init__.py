@@ -43,6 +43,7 @@ from .cnc import (
 )
 from .control import GlitchController
 from .engines import CampaignRunner, CrowbarEngine, EmfiEngine
+from .recovery import magic_baud_bootsel, usb_bus_reset
 from .plotting import (
     glitch_map,
     glitch_map_3d,
@@ -73,6 +74,8 @@ __all__ = [
     "CrowbarEngine",
     "CampaignRunner",
     "GlitchController",
+    "usb_bus_reset",
+    "magic_baud_bootsel",
     "ScannerEngine",
     "SwdScanResult",
     "I2cScanResult",
