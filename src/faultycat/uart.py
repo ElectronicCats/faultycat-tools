@@ -78,18 +78,27 @@ class UartTarget:
         return self
 
     def close(self) -> None:
-        """Close the data port; disable the bridge only if we enabled it."""
-        if self._ser is not None:
-            try:
-                self._ser.close()
-            finally:
-                self._ser = None
-        if self._enabled_by_us and has_method(self._control, "uart_exit"):
+        """Stop the firmware bridge, then close the data port.
+
+        ``uart exit`` goes first: it stops the pump before the CDC is
+        torn down, so a target that is still chattering (or booting after
+        a glitch) cannot keep pushing bytes into a CDC nobody is reading.
+        The exit is best-effort and also runs when the bridge was found
+        already enabled — that state is exactly what a previous kernel
+        or an interrupted cell leaves behind, and leaving it running
+        keeps UART0 claimed away from the scanner.
+        """
+        if has_method(self._control, "uart_exit"):
             try:
                 self._control.uart_exit()
             except Exception:  # noqa: BLE001 — best-effort teardown
                 pass
             self._enabled_by_us = False
+        if self._ser is not None:
+            try:
+                self._ser.close()
+            finally:
+                self._ser = None
 
     def __enter__(self) -> UartTarget:
         if self._ser is None:

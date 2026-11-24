@@ -8,6 +8,9 @@ clients on connect and closes them on ``close()`` / context exit.
 
 from __future__ import annotations
 
+import atexit
+import weakref
+
 from ._compat import (
     CampaignClient,
     CrowbarClient,
@@ -17,6 +20,22 @@ from ._compat import (
 from .engines import CampaignRunner, CrowbarEngine, EmfiEngine
 from .scanner import ScannerEngine
 from .uart import UartTarget
+
+#: Sessions that have not been closed yet. Notebooks keep ``cat`` alive
+#: between cells, and an interrupted cell kills the kernel without running
+#: the ``finally``. The atexit hook is the last line of defence so the CDCs
+#: (and the firmware UART bridge they hold open) are released when the
+#: interpreter exits instead of left for the next session to trip over.
+_LIVE_SESSIONS: weakref.WeakSet[FaultyCat] = weakref.WeakSet()
+_ATEXIT_REGISTERED = False
+
+
+def _close_live_sessions() -> None:
+    for session in list(_LIVE_SESSIONS):
+        try:
+            session.close()
+        except Exception:  # noqa: BLE001 — interpreter is going away
+            pass
 
 
 class FaultyCat:
@@ -55,6 +74,12 @@ class FaultyCat:
         # The kwargs connect() was called with, so reconnect() can replay
         # the exact same discovery after the board re-enumerates.
         self._connect_cfg = connect_cfg or {}
+        self._closed = False
+        global _ATEXIT_REGISTERED
+        _LIVE_SESSIONS.add(self)
+        if not _ATEXIT_REGISTERED:
+            atexit.register(_close_live_sessions)
+            _ATEXIT_REGISTERED = True
 
     # -- campaigns ----------------------------------------------------
 
@@ -142,6 +167,8 @@ class FaultyCat:
             self.scanner, self.uart = fresh.scanner, fresh.uart
             self._open_clients = fresh._open_clients
             self._serial_factory = fresh._serial_factory
+            _LIVE_SESSIONS.discard(fresh)
+            _LIVE_SESSIONS.add(self)
             _restore_engine(self.emfi, emfi_snap)
             _restore_engine(self.crowbar, crowbar_snap)
             if uart_was_open and self.uart is not None:
@@ -155,7 +182,12 @@ class FaultyCat:
     # -- lifecycle ----------------------------------------------------
 
     def close(self) -> None:
-        """Close every open CDC handle this session holds."""
+        """Close every open CDC handle this session holds.
+
+        Idempotent. The UART bridge is stopped first (``uart exit``) so the
+        firmware is not left forwarding bytes into a CDC nobody reads, then
+        each client CDC is closed. Safe to call from ``finally`` or atexit.
+        """
         if self.uart is not None:
             try:
                 self.uart.close()
@@ -168,6 +200,7 @@ class FaultyCat:
                 pass
         self._open_clients.clear()
         self.emfi = self.crowbar = self.scanner = self.uart = None
+        _LIVE_SESSIONS.discard(self)
 
     def __enter__(self) -> FaultyCat:
         return self
