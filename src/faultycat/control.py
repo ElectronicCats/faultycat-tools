@@ -62,6 +62,9 @@ class GlitchController:
         self.parameters = list(parameters)
         self.groups = list(groups)
         self._ranges: dict[str, list] = {p: [0] for p in self.parameters}
+        # Explicit points (random/fuzzed brute force) bypass the Cartesian
+        # product. ``None`` = classic grid mode.
+        self._points: list[dict] | None = None
         self._records: list[dict] = []
         self._current: dict[str, Any] = {}
         # --- checkpoint / resume state ---
@@ -81,6 +84,34 @@ class GlitchController:
                 f"unknown parameter {parameter!r}; declared: {self.parameters}"
             )
         self._ranges[parameter] = list(values)
+        return self
+
+    def set_points(self, points: Iterable[dict]) -> GlitchController:
+        """Sweep an explicit list of parameter dicts instead of the grid.
+
+        This is the brute-force/fuzzing mode: the caller generates the
+        combinations (random, weighted, from a file) and this class keeps
+        the bookkeeping and checkpoint semantics identical to the
+        Cartesian mode. Every dict must contain every declared parameter.
+
+            gc = fc.GlitchController(["delay", "width"])
+            gc.set_points([{"delay": 12, "width": 30}, {"delay": 40, "width": 10}])
+            for p in gc.glitch_values():
+                ...
+
+        Duplicate points are allowed here; the checkpoint marks a point
+        done after its first attempt, so re-running the same list resumes
+        and skips the recorded ones. Returns self so calls chain.
+        """
+        prepared: list[dict] = []
+        for i, point in enumerate(points):
+            missing = [p for p in self.parameters if p not in point]
+            if missing:
+                raise KeyError(
+                    f"point #{i} is missing {missing}; declared: {self.parameters}"
+                )
+            prepared.append({p: point[p] for p in self.parameters})
+        self._points = prepared
         return self
 
     # -- checkpoint / resume --------------------------------------------------
@@ -148,6 +179,8 @@ class GlitchController:
                 "version": CHECKPOINT_VERSION,
                 "parameters": self.parameters,
                 "groups": self.groups,
+                "mode": "points" if self._points is not None else "grid",
+                "points_count": len(self._points) if self._points is not None else None,
                 "ranges": {n: list(v) for n, v in self._ranges.items()},
                 "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
             }
@@ -181,10 +214,21 @@ class GlitchController:
     # -- sweep ----------------------------------------------------------------
 
     def glitch_values(self) -> Iterator[dict]:
-        """Yield one dict per point in the cartesian product of the ranges,
-        skipping points already recorded (so a checkpointed run resumes where
-        it stopped). Also stashes the point as 'current' so :meth:`add` can
-        tag the result without you repeating the params."""
+        """Yield one dict per point, skipping points already recorded (so a
+        checkpointed run resumes where it stopped). Also stashes the point
+        as 'current' so :meth:`add` can tag the result without you repeating
+        the params.
+
+        In explicit-points mode (``set_points``) the caller's order is kept;
+        in grid mode this is the cartesian product of the ranges.
+        """
+        if self._points is not None:
+            for point in self._points:
+                if self._key(point) in self._done:
+                    continue
+                self._current = dict(point)
+                yield dict(point)
+            return
         for combo in itertools.product(*(self._ranges[n] for n in self.parameters)):
             if combo in self._done:
                 continue
@@ -194,7 +238,9 @@ class GlitchController:
     __iter__ = glitch_values
 
     def total_points(self) -> int:
-        """Size of the full parameter grid (done + remaining)."""
+        """Size of the sweep (explicit points, or the full grid)."""
+        if self._points is not None:
+            return len(self._points)
         n = 1
         for name in self.parameters:
             n *= len(self._ranges[name])
@@ -207,6 +253,8 @@ class GlitchController:
     def remaining_points(self) -> int:
         """Points :meth:`glitch_values` will still yield (for a progress bar's
         ``total`` on resume)."""
+        if self._points is not None:
+            return sum(1 for p in self._points if self._key(p) not in self._done)
         remaining = 0
         for combo in itertools.product(*(self._ranges[n] for n in self.parameters)):
             if combo not in self._done:
