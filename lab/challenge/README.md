@@ -85,3 +85,94 @@ Abre <http://127.0.0.1:5000>.
 El modo serprog ocupa el CDC del scanner; la UART va por el USB del Uno,
 así que no compiten. Al cerrar la app se cierra el puerto del scanner y el
 firmware sale de serprog (DTR drop).
+
+---
+
+# Variante de dos Arduinos + LA pasivo (la del canvas)
+
+```text
+HTML/Flask (5001) ──USB──► Arduino MASTER ──UART/SPI──► Arduino TARGET
+      │
+      └──USB──► FaultyCat scanner (LA pasivo) ──taps──► líneas UART/SPI
+```
+
+## Firmware
+
+- Target: `lab/arduino/protocol_challenge_2board/protocol_challenge_2board.ino`
+  - UART en **D2/D3** (SoftwareSerial, 9600) hacia el maestro.
+  - SPI slave en **D10–D13** (modo 0).
+  - USB solo imprime `TARGET READY`.
+- Maestro: `lab/arduino/protocol_master/protocol_master.ino`
+  - USB 115200: comandos `U <msg>` / `S <msg>` desde la web.
+  - UART en **D2/D3** (9600) hacia el target.
+  - SPI maestro en **D10–D13** (modo 0, 100 kHz).
+
+Subida:
+
+```bash
+arduino-cli upload -p <target_port> --fqbn arduino:avr:uno \
+  lab/arduino/protocol_challenge_2board
+arduino-cli upload -p <master_port> --fqbn arduino:avr:uno \
+  lab/arduino/protocol_master
+```
+
+Si el target no sincroniza, quita el cable de **J7/XTAL1**: este reto no
+usa el crowbar.
+
+## Cableado
+
+UART (cruzar TX/RX):
+
+| Maestro | Target |
+|---|---|
+| D3 (TX) | D2 (RX) |
+| D2 (RX) | D3 (TX) |
+| GND | GND |
+
+SPI:
+
+| Maestro | Target |
+|---|---|
+| D10 (SS) | D10 (SS) |
+| D11 (MOSI) | D11 (MOSI) |
+| D12 (MISO) | D12 (MISO) |
+| D13 (SCK) | D13 (SCK) |
+| GND | GND |
+
+LA pasivo del FaultyCat (J10 = 5 V, SW7 = 3,3 V):
+
+| Canal LA | Señal |
+|---|---|
+| CH0 | UART TX del maestro (D3) → trigger UART |
+| CH1 | UART TX del target (D3) |
+| CH2 | SPI CS (D10) → trigger SPI |
+| CH3 | SPI SCK (D13) |
+| CH4 | SPI MOSI (D11) |
+| CH5 | SPI MISO (D12) |
+| GND | GND común |
+
+## Arrancar
+
+```bash
+.venv/bin/python lab/challenge/app_la.py
+```
+
+Abre <http://127.0.0.1:5001>. La app descubre el maestro por el banner
+`MASTER READY` y usa el scanner del FaultyCat para el LA.
+
+- `Sniff demo` manda `Hola EC` / `Hola BUGCON`; el canvas muestra UART
+  TX/RX o SPI CS/SCK/MOSI/MISO y el decodificador enseña la palabra clave
+  en el TX.
+- Envía `EC EC` / `BUGCON BUGCON` y captura las flags.
+
+## Decodificador
+
+`lab/challenge/la_decode.py`:
+
+- UART 9600 8N1 sobre CH0/CH1 (muestreo a 1 µs).
+- SPI modo 0 sobre CH2–CH5; la trama de 32 B de escritura y 32 B de
+  lectura se separan en `write_text` / `read_text`.
+- `waveform()` devuelve las transiciones por canal para el canvas.
+
+Validado con tramas sintéticas: UART `Hola EC`/`Hola` y SPI
+`[0xAA,...]`/`[0x55,...]`.

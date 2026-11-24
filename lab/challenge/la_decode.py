@@ -36,7 +36,9 @@ def decode_uart(samples: bytes, interval_us: int, channel: int, baud: int = 9600
             if ok and stop_idx < n and bits[stop_idx] == 1:
                 out.append(value)
                 starts.append(start * interval_us)
-                i = int(round(start + 10.0 * bit_samples))
+                # Land just before the next start bit so the falling-edge
+                # detector sees the stop->start transition.
+                i = int(round(start + 9.5 * bit_samples))
                 continue
         i += 1
     text = bytes(out).decode("utf-8", "replace").replace("\r", "").replace("\x00", "")
