@@ -8,7 +8,13 @@ pulls the rail to 0 V for `--width-ns` and then lets it recover.
 
 *Top: target rail (0–5 V). Bottom: FET gate (0–3.3 V). The colored bands mark
 the region controlled by each parameter; the dimension lines show the real
-size of each span, and P1–P3 are the pulses produced by `repeat`.*
+size of each span, and P1–P3 are the pulses produced by `repeat`. The rail
+does **not** switch as a clean square: each pulse decays exponentially toward
+a residual floor (MOSFET `R_DS(on)`) and the rail climbs back with an RC
+curve; the final recovery shows a small damped overshoot. Edge shapes are
+drawn non-to-scale — at this timebase the real edges (LP: fall ~57 ns,
+recovery ~132 ns, fixed offset ~130 ns, scope-measured in the crowbar
+characterization) are sub-pixel.*
 
 ## What each parameter controls
 
@@ -23,11 +29,16 @@ size of each span, and P1–P3 are the pulses produced by `repeat`.*
 ## Signal anatomy (left to right)
 
 1. **TRIG**: the trigger arrives; `--delay-us` starts counting.
-2. **First pulse**: the rail drops from 5 V to 0 V for `--width-ns`.
-3. **`inter_pulse_gap_us`**: the rail recovers to 5 V before the next pulse.
+2. **First pulse**: the FET turns on and the rail decays exponentially
+   (~57 ns turn-on, LP) toward a residual floor near 0 V (the MOSFET's
+   `R_DS(on)` short-circuits the rail); it stays there for `--width-ns`.
+3. **`inter_pulse_gap_us`**: the rail recovers to 5 V (RC rise, ~132 ns
+   LP through the pull-up — much faster than the gap) before the next
+   pulse.
 4. Repeats until `repeat` pulses are done (P1–P3 in the figure).
-5. **Final recovery**: the rail returns to 5 V (exponential curve, rail caps
-   charging).
+5. **Final recovery**: the rail returns to 5 V (exponential curve, rail
+   caps charging) with a small damped overshoot from the supply
+   inductance.
 
 The target rule is the same one used by the UART/SPI challenge: the figure is
 the *physical effect* of that configuration on the rail; the LA measures the
