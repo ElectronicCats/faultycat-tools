@@ -71,7 +71,7 @@ class GlitchController:
         self._ckpt_path: Path | None = None
         self._ckpt_fh = None
         self._fsync = fsync
-        self._done: set[tuple] = set()   # param-value tuples already recorded
+        self._done: set[tuple] = set()  # param-value tuples already recorded
         self._meta_written = False
         if checkpoint is not None:
             self.open_checkpoint(checkpoint, resume=resume)

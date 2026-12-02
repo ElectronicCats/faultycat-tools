@@ -98,7 +98,8 @@ def test_crowbar_apply_coerces_output():
     cb.width_ns = 250
     cb.apply()
     _, args = stub.calls[0]
-    assert args == (0, 2, 5, 250)  # IMMEDIATE, HP, delay, width
+    # IMMEDIATE, HP, delay, width + extended CONFIGURE: repeat, gap
+    assert args == (0, 2, 5, 250, 1, 0)
 
 
 def test_emfi_repr_html_renders():

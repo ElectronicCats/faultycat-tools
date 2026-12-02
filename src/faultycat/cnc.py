@@ -159,7 +159,9 @@ class CncStage:
             self.reconnect(log=log)
             return self._send_once(cmd, wait_ok=wait_ok, log=log, timeout=timeout)
 
-    def _send_once(self, cmd: str, wait_ok: bool = True, log=None, timeout=None) -> list[str]:
+    def _send_once(
+        self, cmd: str, wait_ok: bool = True, log=None, timeout=None
+    ) -> list[str]:
         cmd = cmd.strip()
         self._drain()
         if log:
@@ -274,9 +276,7 @@ def cnc_panel(stage: CncStage):
             log(f"! error reading position: {e}")
             return
         if p:
-            pos_label.value = (
-                f"<b>Position:</b> X {p['X']:.2f} &nbsp; Y {p['Y']:.2f} &nbsp; Z {p['Z']:.2f} mm"
-            )
+            pos_label.value = f"<b>Position:</b> X {p['X']:.2f} &nbsp; Y {p['Y']:.2f} &nbsp; Z {p['Z']:.2f} mm"
         else:
             log("! M114 returned no position (board connected?)")
 
@@ -321,7 +321,9 @@ def cnc_panel(stage: CncStage):
 
     def jog_button(text, axis, sign, use_z=False, style="", width="60px"):
         b = widgets.Button(
-            description=text, button_style=style, layout=widgets.Layout(width=width, height="40px")
+            description=text,
+            button_style=style,
+            layout=widgets.Layout(width=width, height="40px"),
         )
 
         def do():
@@ -334,7 +336,9 @@ def cnc_panel(stage: CncStage):
 
     def action_button(text, fn, style="", width="90px"):
         b = widgets.Button(
-            description=text, button_style=style, layout=widgets.Layout(width=width, height="40px")
+            description=text,
+            button_style=style,
+            layout=widgets.Layout(width=width, height="40px"),
         )
         b.on_click(_guard(fn))
         return b
@@ -370,14 +374,18 @@ def cnc_panel(stage: CncStage):
     actions = widgets.HBox(
         [
             action_button("Position", refresh_position),
-            action_button("Motors off", lambda: stage.motors_off(log=log), width="110px"),
+            action_button(
+                "Motors off", lambda: stage.motors_off(log=log), width="110px"
+            ),
             action_button(
                 "Reconnect",
                 lambda: (stage.reconnect(log=log), refresh_position()),
                 style="success",
                 width="110px",
             ),
-            action_button("STOP", lambda: stage.estop(log=log), style="danger", width="90px"),
+            action_button(
+                "STOP", lambda: stage.estop(log=log), style="danger", width="90px"
+            ),
         ]
     )
 
@@ -397,7 +405,9 @@ def cnc_panel(stage: CncStage):
         ]
     )
 
-    gcode_in = widgets.Text(placeholder="manual G-code, e.g. G0 X10", description="G-code:")
+    gcode_in = widgets.Text(
+        placeholder="manual G-code, e.g. G0 X10", description="G-code:"
+    )
 
     def send_gcode():
         if gcode_in.value.strip():
@@ -410,7 +420,9 @@ def cnc_panel(stage: CncStage):
     panel = widgets.VBox(
         [
             pos_label,
-            widgets.HBox([cross, widgets.Label(layout=widgets.Layout(width="20px")), z_col]),
+            widgets.HBox(
+                [cross, widgets.Label(layout=widgets.Layout(width="20px")), z_col]
+            ),
             step_sel,
             feed_xy,
             feed_z,
@@ -469,7 +481,16 @@ def _span(v):
 
 
 def cnc_frame(
-    stage, *, x, y, z=0.0, feed=1200, pause=0.5, cycles=1, return_to_origin=True, log=None
+    stage,
+    *,
+    x,
+    y,
+    z=0.0,
+    feed=1200,
+    pause=0.5,
+    cycles=1,
+    return_to_origin=True,
+    log=None,
 ):
     """Trace the corners of the work area/volume so you can confirm the travel
     is what you want *before* running a campaign.
@@ -528,7 +549,9 @@ def cnc_volume_panel(stage):
     import ipywidgets as widgets  # noqa: PLC0415 — optional [notebook] dep
     from IPython.display import display  # noqa: PLC0415
 
-    out = widgets.Textarea(value="", layout=widgets.Layout(width="100%", height="120px"))
+    out = widgets.Textarea(
+        value="", layout=widgets.Layout(width="100%", height="120px")
+    )
 
     def log(msg):
         lines = [str(msg)] + out.value.split("\n")
@@ -551,7 +574,9 @@ def cnc_volume_panel(stage):
         continuous_update=False,
         layout=widgets.Layout(width="320px"),
     )
-    range_out = widgets.Textarea(value="", layout=widgets.Layout(width="100%", height="80px"))
+    range_out = widgets.Textarea(
+        value="", layout=widgets.Layout(width="100%", height="80px")
+    )
 
     def _range_line():
         s = area_step.value or 1.0

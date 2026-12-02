@@ -15,6 +15,7 @@ It needs write access to ``/dev/bus/usb/BBB/DDD``; install
 the firmware is alive enough to process line-coding callbacks, so it is for
 reflashing a healthy board, not for a latched PHY.
 """
+
 from __future__ import annotations
 
 import fcntl

@@ -152,7 +152,9 @@ def glitch_map_3d(
     for val in sorted(g.unique(), key=lambda v: _RANK.get(v, 1)):
         sub = df[g == val]
         color = _GROUP_COLORS.get(val, next(cyc))
-        ax.scatter(sub[x], sub[y], sub[z], s=20, c=color, label=str(val), depthshade=False)
+        ax.scatter(
+            sub[x], sub[y], sub[z], s=20, c=color, label=str(val), depthshade=False
+        )
     ax.set_xlabel(x)
     ax.set_ylabel(y)
     ax.set_zlabel(z)
@@ -187,7 +189,9 @@ def plot_logic(
     interval = getattr(capture, "interval_us", 1)
     chans = list(channels) if channels is not None else list(range(8))
     t = np.arange(bits.shape[1]) * interval
-    fig, axes = plt.subplots(len(chans), 1, sharex=True, figsize=(9, 0.6 * len(chans) + 1))
+    fig, axes = plt.subplots(
+        len(chans), 1, sharex=True, figsize=(9, 0.6 * len(chans) + 1)
+    )
     if len(chans) == 1:
         axes = [axes]
     for ax, c in zip(axes, chans, strict=False):
