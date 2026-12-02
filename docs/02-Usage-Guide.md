@@ -77,6 +77,10 @@ faultycmd crowbar disarm
 `--output lp` is low power (safe to test the link); `--output hp` is the
 real glitch.
 
+For a signal-level walkthrough of every parameter (what each CLI option does
+to the target rail, with an animated GIF), see
+[docs/CROWBAR_SIGNAL.md](CROWBAR_SIGNAL.md).
+
 ## 5. Campaign (Automated Parameter Sweeps)
 
 Runs the EMFI or crowbar engine across a delay/width/power grid
