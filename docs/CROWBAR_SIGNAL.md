@@ -6,15 +6,18 @@ pulls the rail to 0 V for `--width-ns` and then lets it recover.
 
 ![Target rail and FET gate as separate charts, with dimension lines per region](crowbar_signal.png)
 
-*Top: target rail (0–5 V). Bottom: FET gate (0–3.3 V). The colored bands mark
-the region controlled by each parameter; the dimension lines show the real
-size of each span, and P1–P3 are the pulses produced by `repeat`. The rail
-does **not** switch as a clean square: each pulse decays exponentially toward
-a residual floor (MOSFET `R_DS(on)`) and the rail climbs back with an RC
-curve; the final recovery shows a small damped overshoot. Edge shapes are
-drawn non-to-scale — at this timebase the real edges (LP: fall ~57 ns,
-recovery ~132 ns, fixed offset ~130 ns, scope-measured in the crowbar
-characterization) are sub-pixel.*
+*Top: trigger pulse (`--trigger immediate`, the event that starts
+`--delay-us`). Middle: target rail (0–5 V). Bottom: FET gate (0–3.3 V).
+The dashed vertical guides mark every pulse boundary (start and end), so
+the `inter_pulse_gap_us` dimension reads directly from the end of one
+pulse to the start of the next. The colored bands mark the region
+controlled by each parameter, and P1–P3 are the pulses produced by
+`repeat`. The rail does **not** switch as a clean square: each pulse
+decays exponentially toward a residual floor (MOSFET `R_DS(on)`) and the
+rail climbs back with an RC curve; the final recovery shows a small
+damped overshoot. Edge shapes are drawn non-to-scale — at this timebase
+the real edges (LP: fall ~57 ns, recovery ~132 ns, fixed offset ~130 ns,
+scope-measured in the crowbar characterization) are sub-pixel.*
 
 ## What each parameter controls
 
@@ -28,7 +31,8 @@ characterization) are sub-pixel.*
 
 ## Signal anatomy (left to right)
 
-1. **TRIG**: the trigger arrives; `--delay-us` starts counting.
+1. **TRIG**: the trigger fires (pulse in the top chart, dashed guide at
+   t=0); `--delay-us` starts counting.
 2. **First pulse**: the FET turns on and the rail decays exponentially
    (~57 ns turn-on, LP) toward a residual floor near 0 V (the MOSFET's
    `R_DS(on)` short-circuits the rail); it stays there for `--width-ns`.
