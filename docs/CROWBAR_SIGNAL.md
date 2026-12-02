@@ -53,12 +53,11 @@ digital pins that drive the gate.
 
 ## Safety and compatibility notes
 
-- `--width-ns` safe ceiling: **50 µs by default** (commit `a411b00`,
-  *safe-by-default*); the full hardware range sits behind
+- `--width-ns` safe ceiling: **50 µs by default** (*safe-by-default*
+  firmware behavior); the full hardware range sits behind
   `CROWBAR_UNLOCK_HW_LIMITS` and is for bench characterization only.
-- The gap parameter is `inter_pulse_gap_us` in the firmware (renamed from
-  `delay2_us`, commit `3327501`); the wire protocol is unchanged and hosts
-  sending `delay2` stay compatible.
-- The figure uses the same renderer as the web app playground
-  (section **03 · Signal ↔ Config**); the example values are
-  `--delay-us 50`, `--width-ns 10000`, 60 µs gap and `repeat 3`.
+- The gap parameter is `inter_pulse_gap_us` in the firmware (renamed
+  from `delay2_us`); the wire protocol is unchanged and hosts sending
+  `delay2` stay compatible.
+- Example values in the figure: `--delay-us 50`, `--width-ns 10000`,
+  60 µs gap and `repeat 3`.
