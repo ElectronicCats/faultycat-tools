@@ -6,7 +6,10 @@ pulls the rail to 0 V for `--width-ns` and then lets it recover.
 
 ![Target rail and FET gate as separate charts, with dimension lines per region](crowbar_signal.png)
 
-*Top: trigger pulse (`--trigger immediate`, the event that starts
+*The dark box at the top is the terminal: the two real CLI commands
+(`crowbar configure` + `crowbar fire`), with the flags that map to the
+dimension lines (`--delay-us`, `--width-ns`) highlighted. Below it: the
+trigger pulse (`--trigger immediate`, the event that starts
 `--delay-us`). Middle: target rail (0–5 V). Bottom: FET gate (0–3.3 V).
 The dashed vertical guides mark every pulse boundary (start and end), so
 the `inter_pulse_gap_us` dimension reads directly from the end of one
